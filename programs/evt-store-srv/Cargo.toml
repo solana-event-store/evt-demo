@@ -1,0 +1,47 @@
+[package]
+name = "evt-store-srv"
+version = "0.1.0"
+description = "Solana Anchor program that emits typed, base64-encoded payloads as on-chain log events for indexers"
+edition = "2021"
+repository = "https://github.com/solTrust/evt-store-srv"
+homepage = "https://github.com/solTrust/evt-store-srv"
+documentation = "https://docs.rs/evt-store-srv"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+keywords = ["solana", "anchor", "events", "logging", "program"]
+categories = [
+    "cryptography::cryptocurrencies",
+    "network-programming",
+    "data-structures",
+]
+
+# Keep the crate slim on crates.io
+include = [
+    "src/**",
+    "Cargo.toml",
+    "README.md",
+]
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "evt_store_srv"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+
+[dependencies]
+anchor-lang = "0.32.1"
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

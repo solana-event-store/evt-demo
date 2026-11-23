@@ -1,0 +1,7 @@
+target
+test-ledger
+node_modules
+app/.next
+app/.env.local
+app/node_modules
+app/tsconfig.tsbuildinfo

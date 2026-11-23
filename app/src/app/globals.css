@@ -1,0 +1,114 @@
+@import 'tailwindcss';
+
+/* ---------------------------------------------------------------------------
+   evt-store demo — tic-tac-toe
+   Same design tokens as evt-store-hub: dark "cyber terminal" palette, neon
+   cyan, monospace for anything machine-readable.
+--------------------------------------------------------------------------- */
+
+@theme {
+  --color-void: #05080e;
+  --color-abyss: #0a1018;
+  --color-panel: #0e1622;
+  --color-panel-2: #131e2d;
+  --color-line: #1c2b3f;
+  --color-line-bright: #26405c;
+
+  --color-ink: #e6f0f8;
+  --color-ink-soft: #9fb3c8;
+  --color-ink-dim: #64798f;
+
+  --color-cyan: #22d3ee;
+  --color-cyan-soft: #67e8f9;
+  --color-violet: #a78bfa;
+  --color-mint: #34d399;
+  --color-amber: #fbbf24;
+  --color-rose: #fb7185;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+}
+
+html,
+body {
+  background-color: var(--color-void);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-image:
+    linear-gradient(rgba(34, 211, 238, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.035) 1px, transparent 1px),
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(34, 211, 238, 0.12), transparent 70%);
+  background-size:
+    48px 48px,
+    48px 48px,
+    100% 100%;
+  pointer-events: none;
+}
+
+::selection {
+  background: rgba(34, 211, 238, 0.3);
+}
+
+@layer components {
+  .panel {
+    @apply rounded-lg border border-line bg-panel/80 backdrop-blur-sm;
+  }
+
+  .panel-glow {
+    @apply rounded-lg border border-line-bright bg-panel/80 shadow-[0_0_40px_-12px_rgba(34,211,238,0.35)] backdrop-blur-sm;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md bg-cyan px-4 py-2.5 text-sm font-semibold text-void
+      transition hover:bg-cyan-soft disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border border-line-bright bg-transparent px-4 py-2.5
+      text-sm font-semibold text-ink-soft transition hover:border-cyan/60 hover:text-ink
+      disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .chip-ok {
+    @apply inline-flex items-center gap-1 rounded-full border border-mint/40 bg-mint/10 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide text-mint;
+  }
+
+  .chip-muted {
+    @apply inline-flex items-center gap-1 rounded-full border border-line-bright bg-panel-2 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide text-ink-dim;
+  }
+
+  .chip-warn {
+    @apply inline-flex items-center gap-1 rounded-full border border-amber/40 bg-amber/10 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide text-amber;
+  }
+
+  .eyebrow {
+    @apply font-mono text-[11px] uppercase tracking-[0.3em] text-cyan;
+  }
+
+  /* Board cells: square, glowing when playable. */
+  .cell {
+    @apply flex aspect-square items-center justify-center rounded-md border border-line bg-abyss
+      font-mono text-4xl font-bold transition;
+  }
+
+  .cell-playable {
+    @apply cursor-pointer border-cyan/40 hover:border-cyan hover:bg-panel-2 hover:shadow-[0_0_24px_-6px_rgba(34,211,238,0.6)];
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-cyan);
+  outline-offset: 2px;
+}

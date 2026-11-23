@@ -1,0 +1,30 @@
+[package]
+name = "evt-store-demo"
+version = "0.1.0"
+description = "Tic-tac-toe demo program emitting evt-store events"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "evt_store_demo"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[dependencies]
+anchor-lang = "0.32.1"
+# La macro event_store! (API a jour : event_id explicite).
+evt-store = { path = "../../../evt-store-macro" }
+evt-store-srv = { path = "../evt-store-srv", features = ["cpi"] }
+base64 = "0.22.1"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
