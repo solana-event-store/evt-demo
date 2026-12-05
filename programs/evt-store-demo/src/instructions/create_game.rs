@@ -10,23 +10,26 @@ use anchor_lang::prelude::*;
 /// Seeds du PDA de frais, identiques à `FEES_SEED` dans evt-store-srv.
 pub const FEES_SEED: &[u8] = b"fees";
 
-/// Les trois comptes evt-store à ajouter à chaque émission : le programme
-/// evt-store, son PDA de frais (partagé) et le système. Le `payer` est
-/// l'utilisateur qui signe.
+/// Les comptes evt-store à ajouter à chaque émission : le programme evt-store,
+/// son PDA de frais (partagé), le système et le sysvar instructions (que
+/// evt-store-srv lit pour vérifier le caller). Le `payer` est l'utilisateur
+/// qui signe.
 pub fn emit_context<'info>(
     evt_store_program: &AccountInfo<'info>,
     payer: &AccountInfo<'info>,
     fees_pda: &AccountInfo<'info>,
     system_program: &AccountInfo<'info>,
+    instruction_sysvar: &AccountInfo<'info>,
     my_program: &AccountInfo<'info>,
-) -> CpiContext<'info, 'info, 'info, 'info, Emit<'info>> {
+) -> CpiContext<'static, 'static, 'static, 'info, Emit<'info>> {
     CpiContext::new(
-        evt_store_program.clone(),
+        evt_store_program.key(),
         Emit {
             caller_program: my_program.clone(),
             payer: payer.clone(),
             fees_pda: fees_pda.clone(),
             system_program: system_program.clone(),
+            instruction_sysvar: instruction_sysvar.clone(),
         },
     )
 }
@@ -53,7 +56,7 @@ pub struct CreateGame<'info> {
     pub game: Account<'info, Game>,
 
     /// CHECK : ce programme lui-même, utilisé comme `caller_program`.
-    pub my_program: AccountInfo<'info>,
+    pub my_program: UncheckedAccount<'info>,
     pub evt_store_program: Program<'info, EvtStoreSrv>,
     /// CHECK : PDA de frais d'evt-store-srv (seeds `["fees"]`).
     #[account(
@@ -62,8 +65,10 @@ pub struct CreateGame<'info> {
         bump,
         seeds::program = evt_store_srv::ID,
     )]
-    pub fees_pda: AccountInfo<'info>,
+    pub fees_pda: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
+    /// CHECK : le sysvar instructions ; `emit` vérifie son ID par lui-même.
+    pub instruction_sysvar: UncheckedAccount<'info>,
 }
 
 pub fn handler(ctx: Context<CreateGame>) -> Result<()> {
@@ -96,6 +101,7 @@ pub fn handler(ctx: Context<CreateGame>) -> Result<()> {
             &ctx.accounts.player.to_account_info(),
             &ctx.accounts.fees_pda.to_account_info(),
             &ctx.accounts.system_program.to_account_info(),
+            &ctx.accounts.instruction_sysvar.to_account_info(),
             &ctx.accounts.my_program.to_account_info(),
         ),
         "game_created_v1",

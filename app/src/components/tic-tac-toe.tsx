@@ -20,6 +20,14 @@ import { Board } from './board';
 import { EventFeed } from './event-feed';
 
 const POLL_MS = 2_000;
+/** Nombre d'événements affichés dans le flux (les plus récents). */
+const FEED_LIMIT = 10;
+/**
+ * Plafond mémoire. Le panneau n'en montre que 10, mais la liste garde une
+ * marge : le rejeu du journal reste correct et la mémoire ne grandit pas
+ * indéfiniment dans un onglet resté ouvert.
+ */
+const EVENTS_BUFFER = 500;
 
 export function TicTacToe() {
   const { providers, ready } = useDetectProviders();
@@ -33,6 +41,9 @@ export function TicTacToe() {
   const [lastSignature, setLastSignature] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Vérité on-chain : les seules parties encore rejoignables. Le journal peut
+  // être en retard (webhook, polling) et proposer des parties déjà prises.
+  const [joinableGames, setJoinableGames] = useState<Set<string> | null>(null);
 
   const knownIds = useRef(new Set<string>());
 
@@ -47,7 +58,10 @@ export function TicTacToe() {
     const fresh = incoming.filter((event) => !knownIds.current.has(event.id));
     if (fresh.length === 0) return;
     fresh.forEach((event) => knownIds.current.add(event.id));
-    setEvents((previous) => [...fresh, ...previous]);
+    setEvents((previous) => {
+      const next = [...fresh, ...previous];
+      return next.length > EVENTS_BUFFER ? next.slice(0, EVENTS_BUFFER) : next;
+    });
     setJournal((previous) => {
       const base = previous ?? rebuild([]);
       for (const event of orderChronologically(fresh)) {
@@ -64,6 +78,15 @@ export function TicTacToe() {
       setFeedError(null);
     } catch (error) {
       setFeedError((error as Error).message);
+    }
+    // Le cache on-chain décide quelles parties sont réellement en attente.
+    try {
+      const cache = await fetchLobbyCache();
+      setJoinableGames(cache ? new Set(cache.openGames) : null);
+    } catch {
+      // Sans le cache, on retombe sur le journal ; le programme refusera une
+      // partie prise, et le message l'expliquera.
+      setJoinableGames(null);
     }
   }, [mergeEvents]);
 
@@ -125,9 +148,16 @@ export function TicTacToe() {
 
   function joinGame(open: OpenGame) {
     if (!wallet) return;
-    void run('join', () =>
-      sendInstruction(wallet, joinGameIx(pubkeyOf(wallet), pubkey(open.game))),
-    );
+    void run('join', async () => {
+      // Dernier contrôle avant d'engager une transaction : la partie est-elle
+      // encore en attente ? Une liste périmée produisait « GameNotWaiting ».
+      const cache = await fetchLobbyCache();
+      if (cache && !cache.openGames.includes(open.game)) {
+        setJoinableGames(new Set(cache.openGames));
+        throw new Error('This game was taken while you were looking at it. Pick another one.');
+      }
+      return sendInstruction(wallet, joinGameIx(pubkeyOf(wallet), pubkey(open.game)));
+    });
   }
 
   function play(row: number, col: number) {
@@ -139,7 +169,11 @@ export function TicTacToe() {
 
   const myPubkey = wallet?.publicKey ?? null;
   const activeGame = journal && myPubkey ? findMyGame(journal, myPubkey) : null;
-  const openGames = journal?.openGames ?? [];
+  // Croise le journal avec le cache on-chain : seules les parties encore
+  // ouvertes on-chain sont proposées. Sans cache, on affiche le journal.
+  const openGames = (journal?.openGames ?? []).filter(
+    (open) => joinableGames === null || joinableGames.has(open.game),
+  );
 
   // Une partie sans adversaire n'est pas jouable : le programme la refuse.
   const playable =
@@ -154,7 +188,20 @@ export function TicTacToe() {
     <main className="mx-auto grid max-w-6xl gap-6 px-6 py-10 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div>
         <header className="mb-8">
-          <p className="eyebrow">evt-store demo</p>
+          <div className="flex items-start justify-between gap-4">
+            <p className="eyebrow">evt-store demo</p>
+            <a
+              href="https://github.com/solTrust/evt-demo"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 rounded-md border border-line-bright px-2.5 py-1.5 text-xs font-semibold text-ink-dim transition hover:border-cyan/60 hover:text-cyan"
+              aria-label="Source code on GitHub"
+              title="Source code on GitHub"
+            >
+              <GitHubMark className="h-4 w-4" />
+              Source
+            </a>
+          </div>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight">Tic-tac-toe, two humans</h1>
           <p className="mt-2 max-w-xl text-sm text-ink-soft">
             Two wallets, two browsers. Every move is an on-chain event; the board and the record
@@ -288,7 +335,7 @@ export function TicTacToe() {
       </div>
 
       <aside className="panel flex max-h-[80vh] flex-col p-4">
-        <EventFeed events={events} highlight={lastSignature} />
+        <EventFeed events={events.slice(0, FEED_LIMIT)} highlight={lastSignature} />
         {feedError && <p className="mt-3 text-xs text-rose">Feed error: {feedError}</p>}
       </aside>
     </main>
@@ -408,7 +455,20 @@ function humanError(error: unknown): string {
   if (/user rejected|User rejected/i.test(message)) return 'The signature was rejected in the wallet.';
   if (/insufficient/i.test(message)) return 'Not enough SOL on this wallet for fees and rent.';
   if (/already in use/i.test(message)) return 'This game already exists. Refresh and try again.';
+  if (/GameNotWaiting|not waiting for a player/i.test(message)) {
+    return 'This game was taken while you were looking at it. Pick another one.';
+  }
+  if (/GameOver|already over/i.test(message)) return 'This game is already over.';
   return message;
+}
+
+/** Logo GitHub monochrome, à la couleur du texte. */
+function GitHubMark({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" className={className} fill="currentColor" aria-hidden="true">
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+    </svg>
+  );
 }
 
 function Banner({ tone, children }: { tone: 'warn' | 'danger'; children: React.ReactNode }) {

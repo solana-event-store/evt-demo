@@ -1,5 +1,5 @@
-import * as anchor from '@coral-xyz/anchor';
-import { Program, web3 } from '@coral-xyz/anchor';
+import * as anchor from '@anchor-lang/core';
+import { Program, web3 } from '@anchor-lang/core';
 import { EvtStoreDemo } from '../target/types/evt_store_demo';
 import { expect } from 'chai';
 
@@ -56,6 +56,7 @@ describe('evt-store-demo', () => {
     evtStoreProgram: evtStoreSrvId,
     feesPda,
     systemProgram: web3.SystemProgram.programId,
+    instructionSysvar: web3.SYSVAR_INSTRUCTIONS_PUBKEY,
   });
 
   /**
@@ -233,6 +234,39 @@ describe('evt-store-demo', () => {
       failed = true;
     }
     expect(failed).to.equal(true);
+  });
+
+  it('refuse un caller falsifié : evt-store-srv vérifie le programme réel', async () => {
+    const payer = await player('alice');
+    const feesBefore = await provider.connection.getBalance(feesPda);
+
+    // relay_emit est appelé directement, puis relaie vers evt-store-srv avec
+    // `caller_program` = un autre programme exécutable (le programme demo
+    // lui-même serait vrai, on ment en désignant evt-store-srv).
+    let error: unknown;
+    try {
+      await program.methods
+        .relayEmit('game_created_v1')
+        .accounts({
+          payer: payer.publicKey,
+          evtStoreProgram: evtStoreSrvId,
+          myProgram: program.programId,
+          spoofedCaller: evtStoreSrvId,
+          feesPda,
+          instructionSysvar: web3.SYSVAR_INSTRUCTIONS_PUBKEY,
+          systemProgram: web3.SystemProgram.programId,
+        } as never)
+        .signers([payer])
+        .rpc();
+    } catch (err) {
+      error = err;
+    }
+
+    const message = String((error as { message?: string })?.message ?? error);
+    expect(error).to.not.equal(undefined);
+    expect(message).to.contain('InvalidCallerProgram');
+    // Aucun frais n'est prélevé : la vérification précède le transfert.
+    expect(await provider.connection.getBalance(feesPda)).to.equal(feesBefore);
   });
 
   it('le lobby ne garde que les parties en attente', async () => {

@@ -20,7 +20,7 @@ custom-heap = []
 custom-panic = []
 
 [dependencies]
-anchor-lang = "0.32.1"
+anchor-lang = "1.2.2"
 # La macro event_store! (API a jour : event_id explicite).
 evt-store = { path = "../../../evt-store-macro" }
 evt-store-srv = { path = "../evt-store-srv", features = ["cpi"] }

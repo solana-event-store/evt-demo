@@ -34,6 +34,13 @@ pub mod evt_store_demo {
     pub fn play_move(ctx: Context<PlayMove>, row: u8, col: u8) -> Result<()> {
         instructions::play_move::handler(ctx, row, col)
     }
+
+    /// Relaie une émission avec un `caller_program` mensonger. Sert au test
+    /// qui prouve que `evt-store-srv` vérifie le caller réel : cet appel doit
+    /// échouer avec `InvalidCallerProgram`.
+    pub fn relay_emit(ctx: Context<RelayEmit>, event_id: String) -> Result<()> {
+        instructions::relay_emit::handler(ctx, event_id)
+    }
 }
 
 #[error_code]
@@ -52,4 +59,6 @@ pub enum DemoError {
     GameOver,
     #[msg("The lobby already lists the maximum number of open games")]
     LobbyFull,
+    #[msg("Pick an executable program other than this one as the spoof target")]
+    NoSpoofTarget,
 }

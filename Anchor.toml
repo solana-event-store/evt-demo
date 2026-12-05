@@ -9,9 +9,6 @@ skip-lint = false
 evt_store_demo = "ECUyzqWpwoYBWYpdeiaKeijCkonr2tbKRqzn9QS9Dseq"
 evt_store_srv = "Htor6YTegN8f8R6hzKmCc8mGzrWuEEMSGnzff574uypY"
 
-[registry]
-url = "https://api.apr.dev"
-
 [provider]
 cluster = "localnet"
 wallet = "~/.config/solana/id.json"

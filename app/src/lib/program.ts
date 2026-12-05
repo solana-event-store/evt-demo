@@ -1,6 +1,6 @@
 // Discriminateurs et disposition des comptes, copiés de
 // `target/idl/evt_store_demo.json` (anchor build). Évite d'embarquer
-// @coral-xyz/anchor dans le navigateur : seuls les discriminateurs et l'ordre
+// @anchor-lang/core dans le navigateur : seuls les discriminateurs et l'ordre
 // des comptes sont nécessaires pour construire les instructions.
 
 /** Discriminateurs des instructions (8 premiers octets de sha256("global:<name>")). */

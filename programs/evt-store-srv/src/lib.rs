@@ -1,9 +1,10 @@
 use anchor_lang::prelude::*;
-use anchor_lang::ProgramData;
 use anchor_lang::solana_program::log::sol_log_data;
 use anchor_lang::system_program::{self, System};
+use anchor_lang::ProgramData;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
+use solana_instructions_sysvar::{get_instruction_relative, load_current_index_checked};
 
 declare_id!("Htor6YTegN8f8R6hzKmCc8mGzrWuEEMSGnzff574uypY");
 
@@ -14,6 +15,73 @@ pub const EMIT_FEE_LAMPORTS: u64 = 2_000;
 /// Seeds du PDA de frais unique (D-001). Tous les programmes clients y versent
 /// leurs frais, un seul compte à vider au retrait.
 pub const FEES_SEED: &[u8] = b"fees";
+
+/// Limite d'introspection du runtime : au-delà de cette profondeur, le sysvar
+/// instructions ne contient plus d'instruction courante (3 groupes de 5).
+pub const CALLER_INTROSPECTION_MAX_DEPTH: u16 = 5;
+
+/// Hauteur de pile d'une instruction de transaction. Une valeur supérieure
+/// prouve qu'on est appelé par CPI.
+pub const TRANSACTION_STACK_HEIGHT: usize = 1;
+
+/// Lit `sol_get_stack_height` directement : `solana_instruction::syscalls` est
+/// arrimé à la version interne d'Anchor, on évite ce couplage.
+#[cfg(target_os = "solana")]
+fn stack_height() -> usize {
+    // SAFETY : syscall standard du runtime.
+    unsafe { solana_define_syscall::definitions::sol_get_stack_height() as usize }
+}
+
+#[cfg(not(target_os = "solana"))]
+fn stack_height() -> usize {
+    // Hors SBF (tests unitaires), il n'y a pas de runtime : même convention
+    // que `solana_instruction`, qui renvoie 0.
+    0
+}
+
+/// Le programme réellement en train d'exécuter `emit`.
+///
+/// `caller_program` est un compte fourni par l'appelant : sans ce contrôle,
+/// n'importe quel programme exécutable passerait et le log serait attribué à
+/// tort. On demande donc à la chaîne elle-même qui nous a invités :
+/// - hauteur > 1 : on est en CPI, sinon on refuse ;
+/// - au-delà de la profondeur 5, le sysvar instructions devient muet (limite
+///   du runtime) : on retombe sur la hauteur, qui prouve déjà le CPI ;
+/// - sinon, l'instruction de niveau 1 de cette transaction est la racine de la
+///   chaîne d'appels : c'est elle qui a déclenché le CPI.
+fn verify_caller(
+    caller_program: &UncheckedAccount,
+    instruction_sysvar: &UncheckedAccount,
+) -> Result<()> {
+    require!(
+        stack_height() > TRANSACTION_STACK_HEIGHT,
+        EvtError::NotCpiCall
+    );
+    require!(
+        caller_program.to_account_info().executable,
+        EvtError::InvalidCallerProgram
+    );
+
+    let depth = load_current_index_checked(&instruction_sysvar.to_account_info())
+        .map_err(|_| error!(EvtError::InvalidCallerProgram))?;
+    if depth >= CALLER_INTROSPECTION_MAX_DEPTH {
+        msg!(
+            "emit: stack depth {} beyond introspection limit, CPI proven, caller unverified",
+            depth
+        );
+        return Ok(());
+    }
+
+    let root = get_instruction_relative(-(depth as i64), &instruction_sysvar.to_account_info())
+        .map_err(|_| error!(EvtError::InvalidCallerProgram))?;
+
+    require_keys_eq!(
+        root.program_id,
+        caller_program.key(),
+        EvtError::InvalidCallerProgram
+    );
+    Ok(())
+}
 
 #[program]
 pub mod evt_store_srv {
@@ -39,16 +107,16 @@ pub mod evt_store_srv {
             .decode(data_b64.as_bytes())
             .map_err(|_| error!(EvtError::InvalidBase64))?;
 
-        // 3. Le caller doit être un programme exécutable.
-        require!(
-            ctx.accounts.caller_program.to_account_info().executable,
-            EvtError::InvalidCallerProgram
-        );
+        // 3. Le caller doit être le programme qui nous a réellement invités.
+        verify_caller(
+            &ctx.accounts.caller_program,
+            &ctx.accounts.instruction_sysvar,
+        )?;
 
         // 4. Prélève les frais : payer -> PDA de frais.
         system_program::transfer(
             CpiContext::new(
-                ctx.accounts.system_program.to_account_info(),
+                ctx.accounts.system_program.key(),
                 system_program::Transfer {
                     from: ctx.accounts.payer.to_account_info(),
                     to: ctx.accounts.fees_pda.to_account_info(),
@@ -98,9 +166,8 @@ pub mod evt_store_srv {
         require!(amount > 0 && amount <= balance, EvtError::InvalidAmount);
 
         // Débit du PDA (détenu par ce programme) et crédit de la destination.
-        **fees.try_borrow_mut_lamports()? = balance
-            .checked_sub(amount)
-            .ok_or(EvtError::InvalidAmount)?;
+        **fees.try_borrow_mut_lamports()? =
+            balance.checked_sub(amount).ok_or(EvtError::InvalidAmount)?;
         **destination.try_borrow_mut_lamports()? = destination
             .lamports()
             .checked_add(amount)
@@ -113,9 +180,16 @@ pub mod evt_store_srv {
 
 #[derive(Accounts)]
 pub struct Emit<'info> {
-    /// CHECK : le programme appelant, utilisé pour sa pubkey et pour vérifier
-    /// `executable`.
+    /// CHECK : le programme appelant. Sa clé est comparée à la racine de la
+    /// chaîne d'appels lue dans le sysvar instructions (`verify_caller`).
     pub caller_program: UncheckedAccount<'info>,
+
+    /// CHECK : le sysvar instructions, source de vérité sur qui nous appelle
+    /// (le runtime ne peut pas la simuler). Son ID est vérifié par la
+    /// contrainte `address` ; sa forme est validée à la lecture par
+    /// `verify_caller`, qui refuse une purge ou une donnée inattendue.
+    #[account(address = solana_instructions_sysvar::ID)]
+    pub instruction_sysvar: UncheckedAccount<'info>,
 
     /// Signataire qui paie les frais : le développeur choisit qui signe
     /// (un joueur, ou un compte serveur de son application). D-006.
@@ -195,6 +269,8 @@ pub enum EvtError {
     InvalidBase64,
     #[msg("Invalid caller program account")]
     InvalidCallerProgram,
+    #[msg("emit is only callable by CPI from a program")]
+    NotCpiCall,
     #[msg("Payer balance does not cover the emission fee")]
     InsufficientFee,
     #[msg("Withdrawal amount is invalid")]

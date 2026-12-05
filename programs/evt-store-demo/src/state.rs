@@ -86,9 +86,7 @@ impl Game {
     pub fn winner_mark(&self) -> Option<u8> {
         for line in Self::LINES {
             let first = self.board[line[0]];
-            if first != Self::EMPTY
-                && first == self.board[line[1]]
-                && first == self.board[line[2]]
+            if first != Self::EMPTY && first == self.board[line[1]] && first == self.board[line[2]]
             {
                 return Some(first);
             }

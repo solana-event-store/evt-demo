@@ -39,8 +39,13 @@ custom-panic = []
 
 
 [dependencies]
-anchor-lang = "0.32.1"
+anchor-lang = "1.2.2"
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+# Aligné sur la version qu'Anchor 1.2.2 utilise : une seule copie liée.
+solana-instructions-sysvar = "3.0.1"
+# Seulement pour appeler `sol_get_stack_height` : pleine pile même au-delà de
+# la profondeur 5 où le sysvar instructions devient muet.
+solana-define-syscall = "4.0.1"
 
 
 [lints.rust]

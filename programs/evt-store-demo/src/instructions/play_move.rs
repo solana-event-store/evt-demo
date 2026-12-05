@@ -20,7 +20,7 @@ pub struct PlayMove<'info> {
     pub game: Account<'info, Game>,
 
     /// CHECK : ce programme lui-même, utilisé comme `caller_program`.
-    pub my_program: AccountInfo<'info>,
+    pub my_program: UncheckedAccount<'info>,
     pub evt_store_program: Program<'info, EvtStoreSrv>,
     /// CHECK : PDA de frais d'evt-store-srv (seeds `["fees"]`).
     #[account(
@@ -29,8 +29,10 @@ pub struct PlayMove<'info> {
         bump,
         seeds::program = evt_store_srv::ID,
     )]
-    pub fees_pda: AccountInfo<'info>,
+    pub fees_pda: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
+    /// CHECK : le sysvar instructions ; `emit` vérifie son ID par lui-même.
+    pub instruction_sysvar: UncheckedAccount<'info>,
 }
 
 pub fn handler(ctx: Context<PlayMove>, row: u8, col: u8) -> Result<()> {
@@ -63,6 +65,7 @@ pub fn handler(ctx: Context<PlayMove>, row: u8, col: u8) -> Result<()> {
                 &ctx.accounts.player.to_account_info(),
                 &ctx.accounts.fees_pda.to_account_info(),
                 &ctx.accounts.system_program.to_account_info(),
+                &ctx.accounts.instruction_sysvar.to_account_info(),
                 &ctx.accounts.my_program.to_account_info(),
             ),
             "move_played_v1",
@@ -109,7 +112,9 @@ pub fn handler(ctx: Context<PlayMove>, row: u8, col: u8) -> Result<()> {
         Game::O => lobby.o_wins += 1,
         _ => lobby.draws += 1,
     }
-    lobby.open_games.retain(|key| *key != ctx.accounts.game.key());
+    lobby
+        .open_games
+        .retain(|key| *key != ctx.accounts.game.key());
 
     event_store!(
         emit_context(
@@ -117,6 +122,7 @@ pub fn handler(ctx: Context<PlayMove>, row: u8, col: u8) -> Result<()> {
             &ctx.accounts.player.to_account_info(),
             &ctx.accounts.fees_pda.to_account_info(),
             &ctx.accounts.system_program.to_account_info(),
+            &ctx.accounts.instruction_sysvar.to_account_info(),
             &ctx.accounts.my_program.to_account_info(),
         ),
         "game_finished_v1",

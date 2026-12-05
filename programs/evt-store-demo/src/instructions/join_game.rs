@@ -20,7 +20,7 @@ pub struct JoinGame<'info> {
     pub game: Account<'info, Game>,
 
     /// CHECK : ce programme lui-même, utilisé comme `caller_program`.
-    pub my_program: AccountInfo<'info>,
+    pub my_program: UncheckedAccount<'info>,
     pub evt_store_program: Program<'info, EvtStoreSrv>,
     /// CHECK : PDA de frais d'evt-store-srv (seeds `["fees"]`).
     #[account(
@@ -29,8 +29,10 @@ pub struct JoinGame<'info> {
         bump,
         seeds::program = evt_store_srv::ID,
     )]
-    pub fees_pda: AccountInfo<'info>,
+    pub fees_pda: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
+    /// CHECK : le sysvar instructions ; `emit` vérifie son ID par lui-même.
+    pub instruction_sysvar: UncheckedAccount<'info>,
 }
 
 pub fn handler(ctx: Context<JoinGame>) -> Result<()> {
@@ -38,7 +40,10 @@ pub fn handler(ctx: Context<JoinGame>) -> Result<()> {
     let game = &mut ctx.accounts.game;
     let lobby = &mut ctx.accounts.lobby;
 
-    require!(game.status == GameStatus::Waiting, DemoError::GameNotWaiting);
+    require!(
+        game.status == GameStatus::Waiting,
+        DemoError::GameNotWaiting
+    );
     require!(game.player_x != player, DemoError::CannotJoinOwnGame);
 
     game.player_o = player;
@@ -52,6 +57,7 @@ pub fn handler(ctx: Context<JoinGame>) -> Result<()> {
             &ctx.accounts.player.to_account_info(),
             &ctx.accounts.fees_pda.to_account_info(),
             &ctx.accounts.system_program.to_account_info(),
+            &ctx.accounts.instruction_sysvar.to_account_info(),
             &ctx.accounts.my_program.to_account_info(),
         ),
         "game_joined_v1",

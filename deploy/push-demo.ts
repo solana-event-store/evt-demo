@@ -1,5 +1,5 @@
-import * as anchor from '@coral-xyz/anchor';
-import { Program, web3 } from '@coral-xyz/anchor';
+import * as anchor from '@anchor-lang/core';
+import { Program, web3 } from '@anchor-lang/core';
 import { EvtStoreDemo } from '../target/types/evt_store_demo';
 
 /**
